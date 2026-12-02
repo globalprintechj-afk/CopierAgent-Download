@@ -1,0 +1,800 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CopierAgent – לוח בקרה</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+  :root { --bg:#f0f2f5; --card:#fff; --text:#1c1e21; --muted:#65676b; --border:#dadde1; --line:#e4e6eb;
+          --accent:#0866ff; --accent-dark:#0553d6; --accent-soft:#e7f0ff; --ok:#31a24c; --danger:#e41e3f;
+          --gray:#e4e6eb; --gray-hover:#d8dadf; --shadow:0 1px 2px rgba(0,0,0,.1), 0 2px 8px rgba(0,0,0,.04);
+          --shadow-lg:0 12px 28px rgba(0,0,0,.15), 0 2px 4px rgba(0,0,0,.08); }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI Historic","Segoe UI",system-ui,-apple-system,Helvetica,Arial,sans-serif;
+         background:var(--bg); color:var(--text); font-size:15px; -webkit-font-smoothing:antialiased; }
+  header { background:var(--card); box-shadow:0 1px 2px rgba(0,0,0,.1); padding:10px 24px;
+           display:flex; align-items:center; gap:10px; flex-wrap:wrap; position:sticky; top:0; z-index:15; }
+  header h1 { font-size:22px; margin:0; flex:1; font-weight:800; letter-spacing:-.3px; }
+  header h1 .brand { background:linear-gradient(90deg,#0064e0,#0081fb 60%,#00a2ff); -webkit-background-clip:text;
+                     background-clip:text; color:transparent; }
+  header .user { color:var(--muted); font-size:13px; background:var(--bg); padding:6px 12px; border-radius:999px; }
+  button { font:inherit; font-weight:600; font-size:14px; cursor:pointer; border-radius:8px; border:none;
+           background:var(--gray); color:var(--text); padding:8px 14px; transition:background .15s, box-shadow .15s; }
+  button:hover:not(:disabled) { background:var(--gray-hover); }
+  button.primary, #updateAll, #syncBase44 { background:var(--accent); color:#fff; }
+  button.primary:hover:not(:disabled), #updateAll:hover:not(:disabled), #syncBase44:hover:not(:disabled) { background:var(--accent-dark); }
+  #syncBase44 { background:#e7f0ff; color:var(--accent); }
+  #syncBase44:hover:not(:disabled) { background:#d4e4ff; }
+  #logout { background:transparent; color:var(--muted); }
+  #logout:hover { background:#ffebee; color:var(--danger); }
+  button.big { font-size:17px; padding:12px 24px; }
+  button:disabled { opacity:.55; cursor:default; }
+  main { padding:20px 24px; max-width:1500px; margin:0 auto; }
+  .card { background:var(--card); border-radius:12px; padding:22px; box-shadow:var(--shadow); }
+  #login { max-width:400px; margin:90px auto; padding:28px; box-shadow:var(--shadow-lg); }
+  #login h2 { margin-top:0; font-size:24px; }
+  #login input, input[type=password], input[type=email] { width:100%; padding:13px 14px; margin:6px 0 14px; border:1px solid var(--border);
+                 border-radius:8px; font:inherit; font-size:16px; outline:none; }
+  input:focus, select:focus { border-color:var(--accent) !important; box-shadow:0 0 0 3px rgba(8,102,255,.18); outline:none; }
+  #login button { width:100%; }
+  .error { color:var(--danger); min-height:20px; }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+  .tab { border-radius:999px; padding:9px 18px; background:var(--card); box-shadow:var(--shadow); }
+  .tab:hover:not(.active) { background:#f7f8fa; }
+  .tab.active, .tab.active:hover:not(:disabled) { background:var(--accent); color:#fff; box-shadow:0 2px 8px rgba(8,102,255,.35); }
+  .tab .count { background:var(--bg); color:var(--muted); border-radius:999px; padding:1px 8px; margin-inline-start:6px; font-size:12px; }
+  .tab.active .count { background:rgba(255,255,255,.25); color:#fff; }
+  .tab.alert { box-shadow:inset 0 0 0 2px #ffc2cc, var(--shadow); }
+  .tab.alert.active { box-shadow:0 2px 8px rgba(8,102,255,.35); }
+  .client-head { display:flex; align-items:center; gap:20px; flex-wrap:wrap; margin-bottom:16px; }
+  .client-head h2 { margin:0; font-size:24px; flex:1; }
+  .card > h2 { margin:0 0 18px; font-size:22px; font-weight:800; }
+  .meta { color:var(--muted); font-size:13px; }
+  a.devlink { color:var(--accent); text-decoration:none; font-weight:600; cursor:pointer; direction:ltr; unicode-bidi:embed; }
+  a.devlink:hover { text-decoration:underline; }
+  .status { margin:10px 0 18px; padding:12px 16px; border-radius:10px; display:none; }
+  .status.show { display:block; }
+  .status.wait { background:var(--accent-soft); }
+  .status.done { background:#e6f4ea; }
+  .status.fail { background:#ffebee; }
+  table { width:100%; border-collapse:separate; border-spacing:0; }
+  th, td { padding:12px 10px; border-bottom:1px solid var(--line); text-align:right; vertical-align:middle; }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.3px;
+       background:#f7f8fa; border-bottom:1px solid var(--line); }
+  th:first-child { border-start-start-radius:8px; } th:last-child { border-start-end-radius:8px; }
+  tr:last-child td { border-bottom:none; }
+  td.num { font-variant-numeric:tabular-nums; direction:ltr; text-align:left; }
+  tr.vendor td { background:var(--accent-soft); color:var(--accent); font-weight:700; }
+  .warn { display:inline-block; color:#f7b928; font-size:16px; margin-inline-end:6px; animation:pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:.35; transform:scale(.88); } }
+  .tonerwrap { position:relative; display:inline-flex; align-items:center; }
+  .tonerbtn { font-size:12px; font-weight:700; padding:4px 12px; border-radius:999px; cursor:pointer;
+              border:none; background:var(--accent-soft); color:var(--accent); }
+  .tonerbtn:hover { background:#d4e4ff !important; }
+  .popover .close { position:absolute; top:6px; right:8px; border:none; background:none; font-size:16px;
+                    line-height:1; cursor:pointer; color:var(--muted); padding:2px 6px; border-radius:50%; }
+  .popover .close:hover { color:var(--danger); background:var(--bg); }
+  .popover .none { direction:rtl; text-align:right; color:var(--muted); padding:6px 22px 4px 0; }
+  .popover { display:none; position:absolute; top:calc(100% + 6px); inset-inline-end:0; z-index:20; direction:ltr;
+             background:var(--card); border-radius:12px; padding:12px 14px;
+             box-shadow:var(--shadow-lg); min-width:280px; max-width:90vw; text-align:left; cursor:default; }
+  .tonerwrap.open .popover { display:block; }
+  .popover table { margin-top:14px; }
+  .popover table td, .popover table th { padding:6px 6px; border-bottom:1px solid var(--line); text-align:left; background:none; }
+  .popover tr:last-child td { border-bottom:none; }
+  .track { width:160px; height:10px; background:var(--gray); border-radius:999px; overflow:hidden; }
+  .fill { height:100%; border-radius:999px; }
+  .pct { font-variant-numeric:tabular-nums; color:var(--muted); }
+  .pct.low { color:var(--danger); font-weight:700; }
+  .popover .days { direction:rtl; text-align:right; padding-top:6px; font-size:13px; }
+  .alert-badge { color:var(--danger); font-weight:700; }
+  .ver-ok { color:var(--ok); font-weight:600; }
+  .ver-old { color:#e07a00; font-weight:600; }
+  .bars { display:flex; gap:4px; direction:ltr; }
+  .bar { width:34px; text-align:center; font-size:11px; border-radius:6px; padding:2px 0; border:1px solid var(--line); }
+  .empty { color:var(--muted); text-align:center; padding:40px; }
+  .toast { position:fixed; bottom:24px; top:auto; left:50%; transform:translateX(-50%); z-index:60; display:none;
+           max-width:90%; background:#242526; color:#fff; padding:14px 22px; border-radius:10px;
+           font-size:15px; font-weight:600; box-shadow:var(--shadow-lg); }
+  .toast.show { display:block; animation:rise .2s ease-out; }
+  @keyframes rise { from { opacity:0; transform:translate(-50%,10px); } to { opacity:1; transform:translate(-50%,0); } }
+  .tab .unread { background:var(--danger); color:#fff; border-radius:999px; padding:0 7px; margin-inline-start:6px; font-size:12px; }
+  #chat { position:fixed; top:0; bottom:0; inset-inline-start:0; width:min(420px,100vw); background:var(--card);
+          box-shadow:var(--shadow-lg); z-index:50; display:flex; flex-direction:column; }
+  #chat[hidden] { display:none; }
+  #chat header { position:static; box-shadow:none; border-bottom:1px solid var(--line); }
+  #chat header h1 { font-size:17px; }
+  #chatLog { flex:1; overflow-y:auto; padding:14px; background:var(--card); }
+  #chatLog.drag { outline:3px dashed var(--accent); outline-offset:-8px; background:var(--accent-soft); }
+  .msg { max-width:78%; margin:4px 0; padding:9px 13px; border-radius:18px; white-space:pre-wrap; word-break:break-word; line-height:1.35; }
+  .msg.support { background:var(--accent); color:#fff; margin-inline-start:auto; border-end-start-radius:4px; }
+  .msg.support .who, .msg.support a { color:rgba(255,255,255,.85); }
+  .msg.client { background:var(--gray); margin-inline-end:auto; border-end-end-radius:4px; }
+  .msg .who { font-size:11px; color:var(--muted); margin-bottom:2px; }
+  .msg .file { display:block; margin-top:4px; font-weight:600; }
+  .chatbar { display:flex; gap:6px; padding:10px 12px; border-top:1px solid var(--line); align-items:center; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:14px; margin-bottom:20px; }
+  .stat { border-radius:12px; padding:16px 18px; background:var(--card); box-shadow:inset 0 0 0 1px var(--line);
+          position:relative; overflow:hidden; }
+  .stat::before { content:""; position:absolute; inset-inline-start:0; top:0; bottom:0; width:4px; background:var(--accent); }
+  .stat:nth-child(2)::before { background:var(--ok); } .stat:nth-child(3)::before { background:#bcc0c4; }
+  .stat:nth-child(4)::before { background:#a033ff; } .stat:nth-child(5)::before { background:var(--danger); }
+  .stat b { display:block; font-size:30px; font-weight:800; letter-spacing:-.5px; }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .filters input, .filters select { padding:10px 14px; border:none; background:var(--bg); border-radius:999px; font:inherit; }
+  .filters input { flex:1; min-width:200px; }
+  .on { color:var(--ok); font-weight:600; } .off { color:var(--muted); }
+  tr.click { cursor:pointer; } tr.click:hover td { background:#f2f6ff; }
+  td button { background:var(--accent-soft); color:var(--accent); }
+  td button:hover:not(:disabled) { background:#d4e4ff; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+  .chip { font-size:13px; padding:5px 12px; border-radius:999px; }
+  .chip .unread, td .unread { background:var(--danger); color:#fff; border-radius:999px; padding:0 7px; margin-inline-start:6px; font-size:12px; }
+  h3.section { margin:28px 0 12px; font-size:17px; font-weight:700; }
+  #chatTools { padding:8px 12px; border-bottom:1px solid var(--line); display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:13px; }
+  #chatTools:empty { display:none; }
+  .chatbar input[type=text] { flex:1; padding:10px 14px; border:none; background:var(--bg); border-radius:999px; font:inherit; }
+  ::-webkit-scrollbar { width:10px; height:10px; } ::-webkit-scrollbar-thumb { background:#bcc0c4; border-radius:999px; border:2px solid var(--bg); }
+  .health { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; margin-bottom:12px; }
+  .hcard { display:flex; align-items:center; gap:12px; text-align:right; padding:14px 16px; border-radius:12px;
+           background:var(--card); box-shadow:var(--shadow); border-inline-start:5px solid var(--line); }
+  .hcard b { font-size:26px; font-weight:800; min-width:34px; text-align:center; }
+  .hcard span { font-weight:600; } .hcard small { display:block; color:var(--muted); font-weight:400; font-size:12px; }
+  .hcard.bad { border-inline-start-color:var(--danger); } .hcard.bad b { color:var(--danger); }
+  .hcard.warn2 { border-inline-start-color:#f7b928; } .hcard.warn2 b { color:#e07a00; }
+  .hcard.okc { border-inline-start-color:var(--ok); } .hcard.okc b { color:var(--ok); }
+  .hcard.open { box-shadow:0 0 0 2px var(--accent), var(--shadow); }
+  .healthy { background:#e6f4ea; color:#1e7e34; font-weight:600; padding:10px 16px; border-radius:12px; margin-bottom:12px; }
+  #healthList { margin-bottom:16px; } #healthList td.reason { color:var(--danger); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="logo">🖨️</span> <span class="brand">CopierAgent – לוח בקרה</span></h1>
+  <span class="user" id="who"></span>
+  <span class="user" id="published"></span>
+  <button id="updateAll" hidden>⬆ עדכן את כל הלקוחות</button>
+  <button id="syncBase44" hidden>🔁 סנכרן נתונים ל-Base44 עכשיו</button>
+  <button id="refresh" hidden>רענן</button>
+  <button id="changePw" hidden>שנה סיסמה</button>
+  <button id="logout" hidden>יציאה</button>
+</header>
+<div id="toast" class="toast" role="status"></div>
+<main>
+  <form id="login" class="card" hidden>
+    <h2>כניסה</h2>
+    <label>אימייל<input id="email" type="email" autocomplete="username" required></label>
+    <label>סיסמה<input id="password" type="password" autocomplete="current-password" required></label>
+    <button class="primary" type="submit">כניסה</button>
+    <p class="error" id="loginError"></p>
+  </form>
+  <section id="app" hidden>
+    <div id="health"></div>
+    <nav class="tabs" id="tabs"></nav>
+    <div class="card" id="client"></div>
+  </section>
+</main>
+<aside id="chat" hidden>
+  <header><h1 id="chatTitle">תמיכה</h1><button id="chatClose" title="סגור">✕</button></header>
+  <div id="chatTools"></div>
+  <div id="chatLog"></div>
+  <div class="meta" id="chatStatus" style="padding:0 10px"></div>
+  <form class="chatbar" id="chatForm">
+    <input type="text" id="chatText" placeholder="כתבו הודעה ללקוח..." autocomplete="off">
+    <label class="primary" style="display:inline-flex;align-items:center;padding:0 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer" title="צרף קובץ">📎<input type="file" id="chatFile" hidden></label>
+    <button class="primary" type="submit">שלח</button>
+  </form>
+</aside>
+<script>
+const SUPABASE_URL = "https://fjefyxqfocklzdwzxzxc.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZqZWZ5eHFmb2NrbHpkd3p4enhjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE4MjMwMjMsImV4cCI6MjEwNzM5OTAyM30.FsYhwbK0N2OkJUUatQhrWiVUxVyP_l6NVopk2NIUBo8";
+const LOW = 10;
+const $ = (id) => document.getElementById(id);
+if (SUPABASE_URL.startsWith("__") || SUPABASE_ANON_KEY.startsWith("__")) {
+  document.querySelector("main").textContent =
+    "זהו קובץ התבנית. פתח את CopierAgent_Dashboard.html שנוצר בתיקיית dist (python make_dashboard.py).";
+  throw new Error("dashboard template opened without Supabase settings");
+}
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const ALL = "__all__";
+const ONLINE_MS = 15 * 60 * 1000;   // agents check in every 5 minutes
+let fleet = [], clients = [], agents = [], current = localStorage.getItem("ca_tab") || ALL;
+const pending = {};   // client_name -> command id being followed
+
+const isIp = (ip) => /^\d{1,3}(\.\d{1,3}){3}$|^[0-9a-f]*:[0-9a-f:]+$/i.test((ip || "").trim());
+const hostOf = (ip) => ip.includes(":") ? `[${ip}]` : ip;
+
+// Opens the printer's web page: http when the device answers on it, because printers'
+// https uses self-signed certificates that the browser blocks with a warning page.
+// A self-signed certificate also fails the https probe, so a device answering neither
+// is treated as https-only: https is opened with a hint on passing the warning.
+// Works only from a computer on the same network as the printer.
+const CERT_HINT = "שים לב: בדף שייפתח, יש ללחוץ על 'מתקדם' (Advanced) ואז על 'המשך' כדי לצפות בממשק המכונה.";
+
+function showToast(text, ms = 10000) {
+  const t = $("toast");
+  t.textContent = text; t.classList.add("show");
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => t.classList.remove("show"), ms);
+}
+
+function writeNote(win, text) {
+  try {
+    const d = win.document;
+    d.body.dir = "rtl";
+    d.body.style.cssText = "font:20px Segoe UI,Arial,sans-serif;padding:40px;line-height:1.6";
+    d.body.textContent = text;
+  } catch (_) { /* window already navigated */ }
+}
+
+async function answers(url, ms) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+  try { await fetch(url, { mode: "no-cors", cache: "no-store", signal: ctl.signal }); return true; }
+  catch (_) { return false; }
+  finally { clearTimeout(timer); }
+}
+
+async function openDevice(ip) {
+  const win = window.open("about:blank", "_blank");   // opened now so the popup is not blocked
+  if (win) writeNote(win, "בודק את המכונה " + ip + "...");
+  const https = "https://" + hostOf(ip), http = "http://" + hostOf(ip);
+  // An https-hosted page cannot probe http (mixed content), so there http stays the fallback.
+  const canProbeHttp = location.protocol !== "https:";
+  let url = http, hint = false;
+  if (!(canProbeHttp && await answers(http + "/", 2500))) {
+    if (await answers(https + "/", 2500)) url = https;            // valid certificate
+    else if (canProbeHttp) { url = https; hint = true; }          // https-only, self-signed
+  }
+  if (hint) {
+    showToast(CERT_HINT);
+    if (win) { writeNote(win, CERT_HINT); await new Promise((r) => setTimeout(r, 3000)); }
+  }
+  if (win) win.location.href = url; else window.open(url, "_blank");
+}
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+}
+const fmtNum = (n) => n == null ? "—" : Number(n).toLocaleString("en-US");
+const fmtTime = (t) => t ? new Date(t).toLocaleString("he-IL") : "—";
+const daysText = (n) => n <= 0 ? "הטונר צפוי להיגמר היום" : n === 1 ? "נותר כיום עבודה אחד" : `נותרו כ-${n} ימי עבודה`;
+const TONERS = [["Yellow", "cmyk_yellow", "#FACC15"], ["Magenta", "cmyk_magenta", "#EC4899"],
+                ["Cyan", "cmyk_cyan", "#06B6D4"], ["Black", "cmyk_black", "#000000"]];
+function tonerPopover(p) {
+  const rows = TONERS.filter(([, k]) => p[k] != null).map(([name, k, color]) =>
+    el("tr", {}, el("td", { text: name }),
+       el("td", {}, el("div", { class: "track" }, el("div", { class: "fill", style: `width:${p[k]}%;background:${color}` }))),
+       el("td", { class: "pct" + (p[k] < LOW ? " low" : ""), text: `${p[k]}%` })));
+  return el("div", { class: "popover" },
+    el("button", { class: "close", title: "סגור", text: "✕",
+                   onclick: (e) => { e.stopPropagation(); e.target.closest(".tonerwrap").classList.remove("open"); } }),
+    rows.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", { text: "Toner" }), el("th", { colspan: "2", text: "Status" }))),
+       el("tbody", {}, ...rows))
+      : el("div", { class: "none", text: p.toner_text || "המכונה לא מדווחת רמות טונר" }),
+    p.estimated_days_remaining != null ? el("div", { class: "days " + (p.estimated_days_remaining < 10 ? "alert-badge" : "meta"),
+                                                    text: daysText(p.estimated_days_remaining) }) : null);
+}
+document.addEventListener("click", (e) => {
+  const wrap = e.target.closest(".tonerwrap");
+  document.querySelectorAll(".tonerwrap.open").forEach(w => { if (w !== wrap) w.classList.remove("open"); });
+  if (wrap && e.target.closest(".tonerbtn")) wrap.classList.toggle("open");
+});
+const lows = (p) => [["C", p.cmyk_cyan], ["M", p.cmyk_magenta], ["Y", p.cmyk_yellow], ["K", p.cmyk_black]]
+  .filter(([, v]) => v != null && v < LOW).map(([c, v]) => `${c} ${v}%`);
+
+const VENDORS = ["Konica Minolta", "Canon", "Brother", "Epson", "HP", "Kyocera", "Ricoh", "Xerox", "Sharp", "Lexmark", "Pantum", "Samsung", "Toshiba", "OKI"];
+function vendorOf(model) {
+  const m = (model || "").toLowerCase();
+  if (/konica|minolta|bizhub|accurio/.test(m)) return "Konica Minolta";
+  if (/hewlett|laserjet|officejet/.test(m)) return "HP";
+  return VENDORS.find(v => m.includes(v.toLowerCase())) || null;
+}
+
+// Older agents stored supplies as text, e.g. "Toner (Cyan): 3/100 (3%); Waste Toner Box: OK"
+function tonerFromText(text) {
+  const out = {};
+  for (const part of (text || "").split(";")) {
+    const [name, rest = ""] = part.split(/:(.*)/s);
+    const pct = rest.match(/\((\d+)%\)/);
+    // same rules as printer_scanner.classify_channel / telemetry.cmyk_levels
+    if (!pct || !/toner|ink|cartridge|bottle|tank|טונר|דיו/i.test(name)
+        || /waste|drum|belt|fuser|developer|staple|recovery|maintenance|transfer|cleaner|opc|pf\s*kit|feed|filter|box|collector|פסולת|תוף/i.test(name)
+        || /light\s*(cyan|magenta)|photo\s*black|matte?\s*black|gr[ae]y|\b(lc|lm|pk|mk)\b/i.test(name)) continue;
+    const m = name.match(/black|\bblk\b|\bbk\b|שחור|cyan|כחול|ציאן|magenta|מג'?נטה|yellow|צהוב/i);
+    if (!m && /colou?r|\btri\b|צבע/i.test(name)) continue;   // multi-color cartridge, not one CMYK channel
+    const c = m ? m[0].toLowerCase() : "black";   // no color name: monochrome toner
+    const color = /cyan|כחול|ציאן/.test(c) ? "cyan" : /magenta|מג/.test(c) ? "magenta"
+      : /yellow|צהוב/.test(c) ? "yellow" : "black";
+    const v = Math.max(0, Math.min(100, Number(pct[1])));
+    out["cmyk_" + color] = Math.min(out["cmyk_" + color] ?? 100, v);
+  }
+  return out;
+}
+
+async function load() {
+  const [f, c, l, n, v, a] = await Promise.all([
+    sb.from("fleet_latest").select("*"),
+    sb.from("clients").select("client_name,hostname,last_seen,agent_version"),
+    sb.from("legacy_latest").select("*"),
+    sb.rpc("dashboard_client_names"),
+    sb.from("app_version").select("version_number,client_name").order("created_at", { ascending: false }).limit(50),
+    sb.from("client_agents").select("*"),
+  ]);
+  agents = a.error ? [] : a.data;
+  const err = [f, c, n].find(r => r.error);
+  if (["PGRST205", "42P01"].includes(l.error?.code)) l.data = [];  // legacy view removed from the project
+  else if (l.error) { showError(l.error.message); return; }
+  if (err) { showError(err.error.message); return; }
+  clients = c.data;
+  latest = (v.data || []).filter(r => !r.client_name || r.client_name === "*")
+    .map(r => (r.version_number || "").trim()).filter(Boolean).sort(cmpVer).pop() || "";
+  $("published").textContent = latest ? `גרסה מפורסמת: ${latest}` : "";
+  const known = new Set(f.data.flatMap(p => [p.client_name + "|s|" + p.serial_number, p.client_name + "|ip|" + p.ip_address]));
+  const legacy = l.data.filter(r => !known.has(r.client_name + "|s|" + r.serial_number)
+      && !(!r.serial_number && known.has(r.client_name + "|ip|" + r.ip_address))).map(r => ({
+    client_name: r.client_name, model: r.model_name, serial_number: r.serial_number,
+    ip_address: r.ip_address, total_counter: r.total_meter, bw_counter: r.bw_meter,
+    color_counter: r.color_meter, toner_text: r.toner_status, reading_time: r.last_scan,
+    vendor: vendorOf(r.model_name), ...tonerFromText(r.toner_status) }));
+  fleet = [...f.data, ...legacy];
+  const names = [...new Set([...n.data, ...clients.map(x => x.client_name), ...fleet.map(x => x.client_name),
+                             ...agents.map(x => x.client_name)])]
+    .filter(Boolean).sort((a, b) => a.localeCompare(b, "he"));
+  if (current !== ALL && !names.includes(current)) current = ALL;
+  renderTabs(names); renderClient(); renderHealth();
+}
+
+let latest = "";
+const verParts = (s) => (s || "").split(/[^0-9]+/).filter(Boolean).map(Number);
+function cmpVer(a, b) {
+  const x = verParts(a), y = verParts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+function versionBadge(h, withHost = true) {
+  const pre = withHost && h.hostname ? `${h.hostname}: ` : "";
+  if (!h.agent_version) return el("span", { class: "meta", text: `${pre}גרסה לא ידועה` });
+  const old = latest && cmpVer(h.agent_version, latest) < 0;
+  return el("span", { class: old ? "ver-old" : "ver-ok",
+                      text: `${pre}גרסה ${h.agent_version}` + (old ? " (ישנה)" : latest ? " ✓" : "") });
+}
+
+async function sendUpdate(names) {
+  const { error } = await sb.from("commands").insert(names.map(n => ({ client_name: n, command: "FORCE_UPDATE" })));
+  return error;
+}
+async function updateClient() {
+  const error = await sendUpdate([current]);
+  setStatus(error ? "fail" : "done", error ? "שליחת פקודת העדכון נכשלה: " + error.message : "פקודת עדכון נשלחה לסוכן");
+}
+
+function showError(msg) {
+  $("client").replaceChildren(el("p", { class: "error", text: "שגיאה בטעינת הנתונים: " + msg }));
+}
+
+const DAY_MS = 24 * 3600 * 1000;
+let healthOpen = null;
+const olderThan = (t, ms) => !t || Date.now() - new Date(t).getTime() > ms;
+function healthIssues() {
+  const offline = agents.filter(a => olderThan(a.last_seen, DAY_MS)).map(a => ({
+    client: a.client_name, name: a.computer_name || "מחשב", reason: "לא התחבר מעל 24 שעות", time: a.last_seen }));
+  // Scans run on start-up, reconnect, remote command and monthly, so age alone is
+  // not a failure: alert only when the latest attempt failed / a scan skipped the machine.
+  const failedLast = (a) => a.last_upload_attempt && (!a.last_upload_ok
+      || new Date(a.last_upload_ok) < new Date(a.last_upload_attempt));
+  const silent = agents.filter(a => !olderThan(a.last_seen, DAY_MS) && failedLast(a)
+      && olderThan(a.last_upload_ok, DAY_MS)).map(a => ({
+    client: a.client_name, name: a.computer_name || "מחשב",
+    reason: a.agent_status_note || "לא נשלחה קריאת מונים תקינה מעל 24 שעות", time: a.last_upload_ok }));
+  const scannedAfter = (p) => agents.some(a => a.client_name === p.client_name && a.last_upload_ok
+      && new Date(a.last_upload_ok) - new Date(p.reading_time || 0) > 3600 * 1000);
+  const machines = fleet.filter(p => p.reading_time !== undefined
+      && (p.last_error || (olderThan(p.reading_time, 2 * DAY_MS) && scannedAfter(p))))
+    .map(p => ({ client: p.client_name, name: `${p.model || "מכונה"} (${p.connection_type === "USB" ? "USB" : "רשת" + (p.ip_address ? " " + p.ip_address : "")})`,
+                 reason: p.last_error || "המונה לא נקרא מעל 48 שעות", time: p.reading_time }));
+  return { offline, silent, machines };
+}
+function renderHealth() {
+  const box = $("health"); if (!box) return;
+  const issues = healthIssues();
+  const kinds = [["offline", "bad", "🔌 מחשבים מנותקים", "לא נראו מעל 24 שעות"],
+                 ["silent", "warn2", "📡 מחוברים בלי שידור מונים", "השליחה האחרונה נכשלה, ומעל 24 שעות בלי קריאה תקינה"],
+                 ["machines", "bad", "🖨 מכונות לא מגיבות", "קריאה שנכשלה, או מונה ישן מ-48 שעות שלא נקרא בסריקה"]];
+  if (!kinds.some(([k]) => issues[k].length)) {
+    healthOpen = null;
+    box.replaceChildren(el("div", { class: "healthy", text: "✅ כל המחשבים והמכונות תקינים" }));
+    return;
+  }
+  const cards = kinds.map(([k, cls, title, sub]) => el("button", {
+      class: "hcard " + (issues[k].length ? cls : "okc") + (healthOpen === k ? " open" : ""),
+      onclick: () => { healthOpen = healthOpen === k ? null : k; renderHealth(); } },
+    el("b", { text: String(issues[k].length) }), el("span", {}, title, el("small", { text: sub }))));
+  const list = healthOpen && issues[healthOpen].length ? el("div", { class: "card", id: "healthList" },
+    el("table", {}, el("thead", {}, el("tr", {}, ...["לקוח", "מחשב / מכונה", "סיבה", "תקין לאחרונה"].map(t => el("th", { text: t })))),
+      el("tbody", {}, ...issues[healthOpen].map(i => el("tr", { class: "click", onclick: () => {
+          current = i.client; localStorage.setItem("ca_tab", i.client); renderTabs(lastNames); renderClient(); } },
+        el("td", { text: i.client }), el("td", { text: i.name }), el("td", { class: "reason", text: i.reason }),
+        el("td", { class: "meta", text: fmtTime(i.time) })))))) : null;
+  box.replaceChildren(el("div", { class: "health" }, ...cards), list || "");
+}
+
+let lastNames = [];
+function renderTabs(names) {
+  lastNames = names;
+  const pick = (n) => { current = n; localStorage.setItem("ca_tab", n); renderTabs(names); renderClient(); };
+  const total = Object.values(unread).reduce((x, y) => x + y, 0);
+  const online = agents.filter(isOnline).length;
+  const overview = el("button", { class: "tab" + (current === ALL ? " active" : ""), onclick: () => pick(ALL) },
+    "🖥 כל המחשבים", el("span", { class: "count", title: "מחוברים / סה\"כ", text: `${online}/${agents.length}` }),
+    total ? el("span", { class: "unread", title: "הודעות שלא נקראו", text: "💬 " + total }) : null);
+  $("tabs").replaceChildren(overview, ...names.map(n => {
+    const items = fleet.filter(p => p.client_name === n);
+    const alert = items.some(p => lows(p).length);
+    return el("button", { class: "tab" + (n === current ? " active" : "") + (alert ? " alert" : ""),
+                          onclick: () => pick(n) },
+              (alert ? "⚠ " : "") + n, el("span", { class: "count", text: String(items.length) }),
+              unreadOf(n) ? el("span", { class: "unread", title: "הודעה חדשה מהלקוח", text: "💬 " + unreadOf(n) }) : null);
+  }));
+}
+
+function renderClient() {
+  const box = $("client");
+  if (current === ALL) { renderOverview(); return; }
+  if (!current) { box.replaceChildren(el("p", { class: "empty", text: "עדיין אין לקוחות. לקוח יופיע כאן אחרי הסריקה הראשונה של התוכנה אצלו." })); return; }
+  const hosts = clients.filter(c => c.client_name === current);
+  const seen = hosts.map(h => h.last_seen).sort().pop();
+  const btn = el("button", { class: "primary big", id: "pull", text: "🔄 משוך מונים בזמן אמת", onclick: pull });
+  if (pending[current]) btn.disabled = true;
+  const head = el("div", { class: "client-head" },
+    el("div", {}, el("h2", { text: current }),
+       el("div", { class: "meta", text: `מחשבים: ${hosts.map(h => h.hostname).join(", ") || "—"} · התוכנה דיווחה לאחרונה: ${fmtTime(seen)}` }),
+       el("div", {}, ...hosts.flatMap((h, i) => i ? [" · ", versionBadge(h)] : [versionBadge(h)])),
+       el("div", { class: "chips" }, ...agentsOf(current).map(agentChip))),
+    agentsOf(current).length ? null : el("button", { text: "💬 תמיכה / צ'אט וקבצים", onclick: () => openChat(current, null) }),
+    el("button", { text: "⬆ עדכן תוכנה", onclick: updateClient }),
+    btn);
+  const status = el("div", { class: "status", id: "status" });
+  const items = fleet.filter(p => p.client_name === current);
+  let table;
+  if (!items.length) table = el("p", { class: "empty", text: "עדיין לא התקבלו מכונות מהלקוח הזה." });
+  else {
+    const byVendor = {};
+    for (const p of items) (byVendor[p.vendor || "יצרן לא מזוהה"] ||= []).push(p);
+    const body = el("tbody");
+    for (const v of Object.keys(byVendor).sort()) {
+      const rows = byVendor[v].sort((a, b) => (a.serial_number || "").localeCompare(b.serial_number || ""));
+      body.append(el("tr", { class: "vendor" }, el("td", { colspan: "9", text: `${v} · מכשירים: ${rows.length}` })));
+      for (const p of rows) {
+        const low = lows(p);
+        const short = p.estimated_days_remaining != null && p.estimated_days_remaining < 10;
+        const warn = low.length || short ? el("span", { class: "warn", text: "⚠", title: "טונר נמוך: " + [...low, short ? daysText(p.estimated_days_remaining) : null].filter(Boolean).join(", ") }) : null;
+        body.append(el("tr", {},
+          el("td", { text: p.model || "—" }),
+          el("td", { text: p.serial_number }),
+          el("td", {}, p.connection_type === "USB" ? "USB" : !isIp(p.ip_address) ? (p.ip_address || "—") :
+            el("a", { class: "devlink", href: "http://" + hostOf(p.ip_address), text: p.ip_address,
+                      title: "פתח את דף הניהול של המכונה (https, ואם אין – http)",
+                      onclick: (e) => { e.preventDefault(); openDevice(p.ip_address); } })),
+          el("td", { class: "num", text: fmtNum(p.total_counter) }),
+          el("td", { class: "num", text: fmtNum(p.bw_counter) }),
+          el("td", { class: "num", text: fmtNum(p.color_counter) }),
+          el("td", {}, el("div", { class: "tonerwrap" }, warn,
+            el("button", { class: "tonerbtn", type: "button", text: "טונר" }), tonerPopover(p))),
+          el("td", {}, p.estimated_days_remaining != null ? el("div", { class: short ? "alert-badge" : "meta", text: daysText(p.estimated_days_remaining) }) : ""),
+          el("td", { class: "meta", text: fmtTime(p.reading_time) })));
+      }
+    }
+    table = el("table", {}, el("thead", {}, el("tr", {}, ...["דגם", "מספר סידורי", "IP", 'סה"כ', "שחור-לבן", "צבע", "טונר", "התראה", "קריאה אחרונה"]
+      .map(t => el("th", { text: t })))), body);
+  }
+  box.replaceChildren(head, status, table);
+  if (pending[current]) setStatus("wait", "הבקשה נשלחה. ממתין שהתוכנה אצל הלקוח תסרוק ותשלח מונים...");
+}
+
+// --- computers (client_agents) ---------------------------------------------------
+const isOnline = (a) => a.last_seen && Date.now() - new Date(a.last_seen).getTime() < ONLINE_MS;
+const agentsOf = (name) => agents.filter(a => a.client_name === name)
+  .sort((x, y) => (y.is_primary_scanner - x.is_primary_scanner) || (x.computer_name || "").localeCompare(y.computer_name || "", "he"));
+const agentBy = (device) => agents.find(a => a.device_id === device);
+const convKey = (client, device) => client + "|" + (device || "");
+const unreadOf = (client, device) => device !== undefined ? (unread[convKey(client, device)] || 0)
+  : Object.entries(unread).filter(([k]) => k.startsWith(client + "|")).reduce((x, [, v]) => x + v, 0);
+function agentChip(a) {
+  const n = unreadOf(a.client_name, a.device_id);
+  return el("button", { class: "chip", title: `${a.windows_user || ""} · ${a.local_ip || ""} · גרסה ${a.agent_version || "?"} · נראה: ${fmtTime(a.last_seen)}`,
+                        onclick: () => openChat(a.client_name, a.device_id) },
+    `${isOnline(a) ? "🟢" : "⚪"} ${a.is_primary_scanner ? "⭐ " : ""}💬 ${a.computer_name || "מחשב"}`,
+    n ? el("span", { class: "unread", text: String(n) }) : null);
+}
+let agentFilter = "", agentState = "all";
+function agentRows() {
+  const q = agentFilter.trim().toLowerCase();
+  return agents.filter(a => (agentState === "all" || (agentState === "on") === !!isOnline(a))
+      && (!q || [a.client_name, a.computer_name, a.windows_user, a.local_ip, a.agent_version]
+               .some(v => (v || "").toLowerCase().includes(q))))
+    .sort((x, y) => (!!isOnline(y) - !!isOnline(x)) || x.client_name.localeCompare(y.client_name, "he")
+                    || (x.computer_name || "").localeCompare(y.computer_name || "", "he"));
+}
+function fillAgents() {
+  const body = $("agentBody"); if (!body) return;
+  const rows = agentRows();
+  body.replaceChildren(...(rows.length ? rows.map(a => {
+    const n = unreadOf(a.client_name, a.device_id);
+    return el("tr", { class: "click", title: "פתח צ'אט מול המחשב", onclick: () => openChat(a.client_name, a.device_id) },
+      el("td", { text: a.client_name }),
+      el("td", { text: a.computer_name || "—" }),
+      el("td", { text: a.windows_user || "—" }),
+      el("td", { class: "num", text: a.local_ip || "—" }),
+      el("td", {}, versionBadge(a, false)),
+      el("td", {}, isOnline(a) ? el("span", { class: "on", text: "🟢 מחובר" })
+                               : el("span", { class: "off", text: "⚪ מנותק · " + fmtTime(a.last_seen) })),
+      el("td", { text: a.is_primary_scanner ? "⭐ ראשי" : "משני" }),
+      el("td", {}, el("button", { text: "💬 צ'אט וקבצים" }), n ? el("span", { class: "unread", text: String(n) }) : null));
+  }) : [el("tr", {}, el("td", { colspan: "8", class: "empty", text: agents.length ? "אין מחשבים שמתאימים לחיפוש." : "עדיין אין מחשבים. מחשב יופיע כאן אחרי שתותקן אצלו גרסה 3.11.0 ומעלה." }))]));
+  const online = agents.filter(isOnline).length;
+  $("statAll").textContent = agents.length; $("statOn").textContent = online;
+  $("statOff").textContent = agents.length - online;
+  $("statClients").textContent = new Set(agents.map(a => a.client_name)).size;
+}
+async function fillInbox() {
+  const box = $("inbox"); if (!box) return;
+  const { data, error } = await sb.from("support_messages")
+    .select("client_name,device_id,computer_name,sender_type,sender_name,message_text,file_name,created_at")
+    .order("created_at", { ascending: false }).limit(400);
+  if (error) { box.replaceChildren(el("p", { class: "error", text: "טעינת ההודעות נכשלה: " + error.message })); return; }
+  const convs = new Map();
+  for (const m of data) if (!convs.has(convKey(m.client_name, m.device_id))) convs.set(convKey(m.client_name, m.device_id), m);
+  const list = [...convs.values()].sort((x, y) => (unreadOf(y.client_name, y.device_id) > 0) - (unreadOf(x.client_name, x.device_id) > 0));
+  $("statUnread").textContent = Object.values(unread).reduce((x, y) => x + y, 0);
+  box.replaceChildren(list.length ? el("table", {}, el("thead", {}, el("tr", {}, ...["לקוח", "מחשב", "הודעה אחרונה", "זמן", ""].map(t => el("th", { text: t })))),
+    el("tbody", {}, ...list.map(m => {
+      const n = unreadOf(m.client_name, m.device_id), a = agentBy(m.device_id);
+      return el("tr", { class: "click", onclick: () => openChat(m.client_name, m.device_id || null) },
+        el("td", { text: m.client_name }),
+        el("td", { text: (a && a.computer_name) || m.computer_name || "כל המחשבים" }),
+        el("td", { text: `${m.sender_type === "client" ? "👤" : "🎧"} ${m.message_text || (m.file_name ? "📎 " + m.file_name : "")}`.slice(0, 90) }),
+        el("td", { class: "meta", text: fmtTime(m.created_at) }),
+        el("td", {}, n ? el("span", { class: "unread", text: "💬 " + n }) : ""));
+    }))) : el("p", { class: "empty", text: "אין עדיין שיחות תמיכה." }));
+}
+function renderOverview() {
+  const focused = document.activeElement && document.activeElement.id === "agentSearch";
+  const stat = (id, label) => el("div", { class: "stat" }, el("b", { id, text: "0" }), label);
+  const search = el("input", { id: "agentSearch", type: "search", placeholder: "חיפוש לפי לקוח, מחשב, משתמש, IP או גרסה...", value: agentFilter });
+  search.addEventListener("input", () => { agentFilter = search.value; fillAgents(); });
+  const state = el("select", {}, ...[["all", "כל המחשבים"], ["on", "מחוברים"], ["off", "מנותקים"]]
+    .map(([v, t]) => { const o = el("option", { value: v, text: t }); o.selected = v === agentState; return o; }));
+  state.onchange = () => { agentState = state.value; fillAgents(); };
+  $("client").replaceChildren(
+    el("div", { class: "client-head" }, el("h2", { text: "🖥 כל המחשבים אצל כל הלקוחות" })),
+    el("div", { class: "cards" }, stat("statAll", "מחשבים"), stat("statOn", "🟢 מחוברים"), stat("statOff", "⚪ מנותקים"),
+       stat("statClients", "לקוחות"), stat("statUnread", "💬 הודעות שלא נקראו")),
+    el("h3", { class: "section", text: "📨 מרכז הודעות תמיכה" }), el("div", { id: "inbox" }, el("p", { class: "meta", text: "טוען..." })),
+    el("h3", { class: "section", text: "🖥 מחשבים" }), el("div", { class: "filters" }, search, state),
+    el("table", {}, el("thead", {}, el("tr", {}, ...["לקוח", "מחשב", "משתמש Windows", "IP", "גרסה", "סטטוס", "סורק מונים", ""]
+      .map(t => el("th", { text: t })))), el("tbody", { id: "agentBody" })));
+  fillAgents(); fillInbox();
+  if (focused) search.focus();
+}
+
+function setStatus(kind, text) {
+  const s = $("status"); if (!s) return;
+  s.className = "status show " + kind; s.textContent = text;
+}
+
+async function pull() {
+  const name = current;
+  $("pull").disabled = true;
+  const { data, error } = await sb.from("commands").insert({ client_name: name, command: "FORCE_SCAN" }).select("id").single();
+  if (error) { setStatus("fail", "שליחת הבקשה נכשלה: " + error.message); $("pull").disabled = false; return; }
+  pending[name] = data.id;
+  setStatus("wait", "הבקשה נשלחה. ממתין שהתוכנה אצל הלקוח תסרוק ותשלח מונים...");
+  const started = Date.now();
+  const timer = setInterval(async () => {
+    const r = await sb.from("commands").select("status,result").eq("id", data.id).single();
+    const here = current === name;
+    if (!r.error && r.data.status === "done") {
+      clearInterval(timer); delete pending[name];
+      await load();
+      const res = r.data.result || "";
+      if (current === name) {
+        if (res.startsWith("OK")) setStatus("done", "✔ המונים עודכנו ונשלח דוח למייל. " + res.slice(5));
+        else setStatus("fail", "הסריקה אצל הלקוח הסתיימה עם שגיאה: " + res.replace(/^FAILED \| /, ""));
+      }
+    } else if (Date.now() - started > 10 * 60 * 1000) {
+      clearInterval(timer); delete pending[name];
+      if (here) { setStatus("fail", "התוכנה אצל הלקוח לא ענתה תוך 10 דקות. ייתכן שהמחשב כבוי או לא מחובר לאינטרנט. הבקשה תתבצע כשהמחשב יחזור לפעול."); $("pull").disabled = false; }
+    }
+  }, 4000);
+}
+
+async function showSession(session) {
+  const on = !!session;
+  $("login").hidden = on; $("app").hidden = !on;
+  for (const id of ["refresh", "changePw", "logout", "updateAll", "syncBase44"]) $(id).hidden = !on;
+  $("who").textContent = on ? session.user.email : "";
+  if (on) { await loadUnread(); await load(); }
+}
+
+$("login").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("loginError").textContent = "";
+  const { error } = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value });
+  if (error) $("loginError").textContent = "הכניסה נכשלה: אימייל או סיסמה שגויים.";
+});
+$("logout").onclick = () => sb.auth.signOut();
+$("refresh").onclick = load;
+$("updateAll").onclick = async () => {
+  const names = [...new Set(clients.map(c => c.client_name))].filter(Boolean);
+  if (!names.length || !confirm(`לשלוח פקודת עדכון ל-${names.length} לקוחות?`)) return;
+  const error = await sendUpdate(names);
+  setStatus(error ? "fail" : "done", error ? "שליחת פקודת העדכון נכשלה: " + error.message
+                                          : `פקודת עדכון נשלחה לסוכן (${names.length} לקוחות)`);
+};
+$("syncBase44").onclick = async () => {
+  const btn = $("syncBase44"); btn.disabled = true;
+  showToast("מסנכרן נתונים ל-Base44...");
+  try {
+    const { data, error } = await sb.functions.invoke("push-stats-to-base44", { body: { trigger: "manual" } });
+    let res = data;
+    if (error) { try { res = await error.context.json(); } catch { res = { error: error.message }; } }
+    const counts = res && res.records !== undefined
+      ? ` – נשלחו ${res.records} רשומות: נוצרו ${res.created || 0}, עודכנו ${res.updated || 0}, נכשלו ${res.failed || 0}` : "";
+    if (res && res.ok) showToast("הסנכרון ל-Base44 הצליח" + counts, 15000);
+    else showToast("הסנכרון ל-Base44 נכשל" + counts + ": " +
+                   ((res && (res.error || res.detail || ("HTTP " + res.status))) || "שגיאה"), 20000);
+  } finally { btn.disabled = false; }
+};
+$("changePw").onclick = async () => {
+  const pw = prompt("סיסמה חדשה (לפחות 8 תווים):");
+  if (!pw) return;
+  if (pw.length < 8) return alert("הסיסמה קצרה מדי.");
+  const { error } = await sb.auth.updateUser({ password: pw });
+  alert(error ? "שינוי הסיסמה נכשל: " + error.message : "הסיסמה שונתה.");
+};
+// Deferred: awaiting Supabase calls inside this callback deadlocks the auth lock.
+sb.auth.onAuthStateChange((_ev, session) => { setTimeout(() => showSession(session), 0); });
+setInterval(() => { if (!$("app").hidden && !Object.keys(pending).length) load(); }, 60000);
+
+// --- remote support chat ---------------------------------------------------------
+let chatClient = null, chatDevice = null, unread = {};
+function chime() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [[659.25, 0], [880, 0.18]].forEach(([f, t]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+      const s = ctx.currentTime + t;
+      g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.18, s + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 1.0); o.start(s); o.stop(s + 1.05);
+    });
+  } catch (_) {}
+}
+// A message belongs to the open chat if it is for the open computer or for the whole client
+const inOpenChat = (m) => chatClient && m.client_name === chatClient
+  && (!chatDevice || !m.device_id || m.device_id === chatDevice);
+const deviceFilter = (q) => chatDevice ? q.or(`device_id.eq.${chatDevice},device_id.is.null`) : q;
+async function loadUnread() {
+  const { data } = await sb.from("support_messages").select("client_name,device_id").eq("sender_type", "client").eq("is_read", false);
+  unread = {};
+  for (const r of data || []) if (!inOpenChat(r)) unread[convKey(r.client_name, r.device_id)] = (unread[convKey(r.client_name, r.device_id)] || 0) + 1;
+}
+function msgEl(m) {
+  const tick = m.sender_type === "support" ? (m.is_read ? " · ✓✓ נקרא" : m.is_delivered ? " · ✓ נמסר" : " · נשלח") : "";
+  const who = m.sender_type === "support" ? (m.sender_name || "תמיכה") : (m.sender_name || m.computer_name || "לקוח");
+  return el("div", { class: "msg " + m.sender_type },
+    el("div", { class: "who", text: `${who} · ${fmtTime(m.created_at)}${tick}${m.sender_type === "support" && !m.device_id && chatDevice ? " · לכל המחשבים" : ""}` }),
+    m.message_text ? el("div", { text: m.message_text }) : null,
+    m.file_name ? (m.file_path ? el("a", { class: "file devlink", href: "#", text: "📎 " + m.file_name, title: "הורד את הקובץ",
+                                           onclick: (e) => { e.preventDefault(); downloadSupportFile(m); } })
+                               : el("span", { class: "file", text: "📎 " + m.file_name })) : null);
+}
+async function downloadSupportFile(m) {
+  const { data, error } = await sb.storage.from("support-files").createSignedUrl(m.file_path, 300, { download: m.file_name });
+  if (error) { $("chatStatus").textContent = "הורדת הקובץ נכשלה: " + error.message; return; }
+  window.open(data.signedUrl, "_blank");
+}
+function renderChatTools() {
+  const a = chatDevice && agentBy(chatDevice), box = $("chatTools");
+  if (!a) { box.replaceChildren(); return; }
+  box.replaceChildren(
+    el("span", { class: isOnline(a) ? "on" : "off", text: isOnline(a) ? "🟢 מחובר" : "⚪ מנותק · " + fmtTime(a.last_seen) }),
+    el("span", { class: "meta", text: `👤 ${a.windows_user || "—"} · ${a.local_ip || "—"} · גרסה ${a.agent_version || "?"}` }),
+    a.is_primary_scanner ? el("b", { text: "⭐ סורק ראשי" })
+      : el("button", { text: "⭐ קבע כסורק ראשי", title: "רק הסורק הראשי שולח מונים וטונרים לענן", onclick: () => setPrimary(a) }));
+}
+async function setPrimary(a) {
+  const { error } = await sb.rpc("dashboard_set_primary", { p_device_id: a.device_id });
+  if (error) { $("chatStatus").textContent = "שינוי הסורק הראשי נכשל: " + error.message; return; }
+  for (const x of agents) if (x.client_name === a.client_name) x.is_primary_scanner = x.device_id === a.device_id;
+  $("chatStatus").textContent = `${a.computer_name} הוא עכשיו הסורק הראשי של ${a.client_name}`;
+  renderChatTools(); renderClient();
+}
+async function renderChat() {
+  if (!chatClient) return;
+  const res = await deviceFilter(sb.from("support_messages").select("*").eq("client_name", chatClient))
+    .order("created_at", { ascending: false }).limit(500);
+  if (res.error) { $("chatStatus").textContent = "טעינת השיחה נכשלה: " + res.error.message; return; }
+  const data = res.data.reverse();
+  const log = $("chatLog");
+  log.replaceChildren(...(data.length ? data.map(msgEl) : [el("p", { class: "meta", text: "אין עדיין הודעות. אפשר לכתוב או לגרור לכאן קובץ." })]));
+  log.scrollTop = log.scrollHeight;
+  if (data.some(m => m.sender_type === "client" && !m.is_read))
+    await deviceFilter(sb.from("support_messages").update({ is_read: true }).eq("client_name", chatClient)
+      .eq("sender_type", "client").eq("is_read", false));
+}
+async function openChat(name, device) {
+  chatClient = name; chatDevice = device || null;
+  for (const k of Object.keys(unread)) if (k === convKey(name, chatDevice) || (!chatDevice && k.startsWith(name + "|")) || k === convKey(name, null)) delete unread[k];
+  const a = chatDevice && agentBy(chatDevice);
+  $("chatTitle").textContent = `תמיכה · ${name}${a ? " · " + (a.computer_name || "") : ""}`;
+  $("chatText").placeholder = a ? `כתבו הודעה ל-${a.computer_name}...` : "כתבו הודעה ללקוח (לכל המחשבים)...";
+  $("chatStatus").textContent = "";
+  $("chat").hidden = false; renderChatTools(); renderTabs(tabNames());
+  if (current === ALL) { fillAgents(); fillInbox(); }
+  await renderChat(); $("chatText").focus();
+}
+function tabNames() { return lastNames; }
+async function sendSupport(text, file) {
+  const a = chatDevice && agentBy(chatDevice);
+  const row = { client_name: chatClient, device_id: chatDevice, computer_name: a ? a.computer_name : null,
+                client_id: a ? a.client_id : null, sender_type: "support", sender_name: "תמיכה Inkotech", message_text: text || null };
+  if (file) {
+    const ext = (file.name.match(/\.[A-Za-z0-9]{1,8}$/) || [""])[0];
+    const path = `${crypto.randomUUID()}${ext}`;
+    $("chatStatus").textContent = `מעלה את ${file.name}...`;
+    const up = await sb.storage.from("support-files").upload(path, file, { contentType: file.type || "application/octet-stream" });
+    if (up.error) { $("chatStatus").textContent = "העלאת הקובץ נכשלה: " + up.error.message; return; }
+    const signed = await sb.storage.from("support-files").createSignedUrl(path, 7 * 24 * 3600);
+    if (signed.error) { $("chatStatus").textContent = "יצירת קישור נכשלה: " + signed.error.message; return; }
+    Object.assign(row, { file_url: signed.data.signedUrl, file_name: file.name, file_path: path });
+  }
+  const { error } = await sb.from("support_messages").insert(row);
+  $("chatStatus").textContent = error ? "השליחה נכשלה: " + error.message : (file ? "הקובץ נשלח" : "");
+  await renderChat();
+}
+$("chatClose").onclick = () => { $("chat").hidden = true; chatClient = null; chatDevice = null; };
+$("chatForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("chatText").value.trim(); if (!text || !chatClient) return;
+  $("chatText").value = ""; await sendSupport(text, null);
+});
+$("chatFile").onchange = async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f && chatClient) await sendSupport(null, f); };
+const chatLog = $("chatLog");
+chatLog.addEventListener("dragover", (e) => { e.preventDefault(); chatLog.classList.add("drag"); });
+chatLog.addEventListener("dragleave", () => chatLog.classList.remove("drag"));
+chatLog.addEventListener("drop", async (e) => {
+  e.preventDefault(); chatLog.classList.remove("drag");
+  for (const f of e.dataTransfer.files) if (chatClient) await sendSupport(null, f);
+});
+sb.channel("support").on("postgres_changes", { event: "*", schema: "public", table: "support_messages" }, async (p) => {
+  const m = p.new || {};
+  if (p.eventType === "INSERT" && m.sender_type === "client") {
+    chime();
+    if (!inOpenChat(m)) { const k = convKey(m.client_name, m.device_id); unread[k] = (unread[k] || 0) + 1; renderTabs(tabNames()); }
+  }
+  if (current === ALL && p.eventType === "INSERT") { fillInbox(); fillAgents(); }
+  if (inOpenChat(m)) await renderChat();
+}).on("postgres_changes", { event: "*", schema: "public", table: "client_agents" }, (p) => {
+  const a = p.new || {};
+  if (!a.device_id) return;
+  const i = agents.findIndex(x => x.device_id === a.device_id);
+  if (i >= 0) agents[i] = a; else agents.push(a);
+  if (a.is_primary_scanner) for (const x of agents) if (x.client_name === a.client_name && x.device_id !== a.device_id) x.is_primary_scanner = false;
+  if (current === ALL) fillAgents();
+  renderHealth();
+  if (chatDevice === a.device_id) renderChatTools();
+}).subscribe();
+setInterval(() => { if (current === ALL && $("agentBody")) fillAgents(); renderHealth(); }, 60000);
+</script>
+</body>
+</html>
