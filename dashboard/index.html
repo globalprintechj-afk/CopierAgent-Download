@@ -72,6 +72,13 @@
   .tonerbtn { font-size:12px; font-weight:700; padding:4px 12px; border-radius:999px; cursor:pointer;
               border:none; background:var(--accent-soft); color:var(--accent); }
   .tonerbtn:hover { background:#d4e4ff !important; }
+  .namebtn { background:transparent; padding:4px 8px; font-weight:700; text-align:right; }
+  .namebtn.empty { color:var(--muted); font-weight:500; }
+  .namebtn:hover:not(:disabled) { background:var(--accent-soft); color:var(--accent); }
+  .delbtn { background:transparent; padding:4px 8px; opacity:.55; }
+  .delbtn:hover:not(:disabled) { background:#ffebee; opacity:1; }
+  details.deleted { margin-top:16px; color:var(--muted); }
+  details.deleted summary { cursor:pointer; font-weight:600; padding:6px 0; }
   .popover .close { position:absolute; top:6px; right:8px; border:none; background:none; font-size:16px;
                     line-height:1; cursor:pointer; color:var(--muted); padding:2px 6px; border-radius:50%; }
   .popover .close:hover { color:var(--danger); background:var(--bg); }
@@ -199,7 +206,7 @@ if (SUPABASE_URL.startsWith("__") || SUPABASE_ANON_KEY.startsWith("__")) {
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const ALL = "__all__";
 const ONLINE_MS = 15 * 60 * 1000;   // agents check in every 5 minutes
-let fleet = [], clients = [], agents = [], current = localStorage.getItem("ca_tab") || ALL;
+let fleet = [], clients = [], agents = [], deleted = [], current = localStorage.getItem("ca_tab") || ALL;
 const pending = {};   // client_name -> command id being followed
 
 const isIp = (ip) => /^\d{1,3}(\.\d{1,3}){3}$|^[0-9a-f]*:[0-9a-f:]+$/i.test((ip || "").trim());
@@ -319,15 +326,17 @@ function tonerFromText(text) {
 }
 
 async function load() {
-  const [f, c, l, n, v, a] = await Promise.all([
+  const [f, c, l, n, v, a, d] = await Promise.all([
     sb.from("fleet_latest").select("*"),
     sb.from("clients").select("client_name,hostname,last_seen,agent_version"),
     sb.from("legacy_latest").select("*"),
     sb.rpc("dashboard_client_names"),
     sb.from("app_version").select("version_number,client_name").order("created_at", { ascending: false }).limit(50),
     sb.from("client_agents").select("*"),
+    sb.from("printers").select("id,serial_number,model,display_name,deleted_at,clients(client_name)").not("deleted_at", "is", null),
   ]);
   agents = a.error ? [] : a.data;
+  deleted = d.error ? [] : d.data.map(p => ({ ...p, client_name: p.clients && p.clients.client_name }));
   const err = [f, c, n].find(r => r.error);
   if (["PGRST205", "42P01"].includes(l.error?.code)) l.data = [];  // legacy view removed from the project
   else if (l.error) { showError(l.error.message); return; }
@@ -336,7 +345,8 @@ async function load() {
   latest = (v.data || []).filter(r => !r.client_name || r.client_name === "*")
     .map(r => (r.version_number || "").trim()).filter(Boolean).sort(cmpVer).pop() || "";
   $("published").textContent = latest ? `גרסה מפורסמת: ${latest}` : "";
-  const known = new Set(f.data.flatMap(p => [p.client_name + "|s|" + p.serial_number, p.client_name + "|ip|" + p.ip_address]));
+  const known = new Set([...f.data.flatMap(p => [p.client_name + "|s|" + p.serial_number, p.client_name + "|ip|" + p.ip_address]),
+                         ...deleted.map(p => p.client_name + "|s|" + p.serial_number)]);
   const legacy = l.data.filter(r => !known.has(r.client_name + "|s|" + r.serial_number)
       && !(!r.serial_number && known.has(r.client_name + "|ip|" + r.ip_address))).map(r => ({
     client_name: r.client_name, model: r.model_name, serial_number: r.serial_number,
@@ -400,7 +410,7 @@ function healthIssues() {
       && new Date(a.last_upload_ok) - new Date(p.reading_time || 0) > 3600 * 1000);
   const machines = fleet.filter(p => p.reading_time !== undefined
       && (p.last_error || (olderThan(p.reading_time, 2 * DAY_MS) && scannedAfter(p))))
-    .map(p => ({ client: p.client_name, name: `${p.model || "מכונה"} (${p.connection_type === "USB" ? "USB" : "רשת" + (p.ip_address ? " " + p.ip_address : "")})`,
+    .map(p => ({ client: p.client_name, name: `${p.display_name ? p.display_name + " · " : ""}${p.model || "מכונה"} (${p.connection_type === "USB" ? "USB" : "רשת" + (p.ip_address ? " " + p.ip_address : "")})`,
                  reason: p.last_error || "המונה לא נקרא מעל 48 שעות", time: p.reading_time }));
   return { offline, silent, machines };
 }
@@ -473,12 +483,15 @@ function renderClient() {
     const body = el("tbody");
     for (const v of Object.keys(byVendor).sort()) {
       const rows = byVendor[v].sort((a, b) => (a.serial_number || "").localeCompare(b.serial_number || ""));
-      body.append(el("tr", { class: "vendor" }, el("td", { colspan: "9", text: `${v} · מכשירים: ${rows.length}` })));
+      body.append(el("tr", { class: "vendor" }, el("td", { colspan: "11", text: `${v} · מכשירים: ${rows.length}` })));
       for (const p of rows) {
         const low = lows(p);
         const short = p.estimated_days_remaining != null && p.estimated_days_remaining < 10;
         const warn = low.length || short ? el("span", { class: "warn", text: "⚠", title: "טונר נמוך: " + [...low, short ? daysText(p.estimated_days_remaining) : null].filter(Boolean).join(", ") }) : null;
         body.append(el("tr", {},
+          el("td", {}, p.printer_id ? el("button", { class: "namebtn" + (p.display_name ? "" : " empty"), type: "button",
+              title: "שינוי שם / מיקום", text: p.display_name || "✎ הוסף שם", onclick: () => renamePrinter(p) })
+            : (p.display_name || "—")),
           el("td", { text: p.model || "—" }),
           el("td", { text: p.serial_number }),
           el("td", {}, p.connection_type === "USB" ? "USB" : !isIp(p.ip_address) ? (p.ip_address || "—") :
@@ -491,13 +504,22 @@ function renderClient() {
           el("td", {}, el("div", { class: "tonerwrap" }, warn,
             el("button", { class: "tonerbtn", type: "button", text: "טונר" }), tonerPopover(p))),
           el("td", {}, p.estimated_days_remaining != null ? el("div", { class: short ? "alert-badge" : "meta", text: daysText(p.estimated_days_remaining) }) : ""),
-          el("td", { class: "meta", text: fmtTime(p.reading_time) })));
+          el("td", { class: "meta", text: fmtTime(p.reading_time) }),
+          el("td", {}, p.printer_id ? el("button", { class: "delbtn", type: "button", title: "מחיקת המכונה (רק ממערכת הניהול)",
+              text: "🗑", onclick: () => deletePrinter(p) }) : "")));
       }
     }
-    table = el("table", {}, el("thead", {}, el("tr", {}, ...["דגם", "מספר סידורי", "IP", 'סה"כ', "שחור-לבן", "צבע", "טונר", "התראה", "קריאה אחרונה"]
+    table = el("table", {}, el("thead", {}, el("tr", {}, ...["שם / מיקום", "דגם", "מספר סידורי", "IP", 'סה"כ', "שחור-לבן", "צבע", "טונר", "התראה", "קריאה אחרונה", ""]
       .map(t => el("th", { text: t })))), body);
   }
-  box.replaceChildren(head, status, table);
+  const gone = deleted.filter(p => p.client_name === current);
+  const trash = gone.length ? el("details", { class: "deleted" },
+    el("summary", { text: `🗑 מכונות שנמחקו (${gone.length})` }),
+    el("table", {}, el("tbody", {}, ...gone.map(p => el("tr", {},
+      el("td", { text: p.display_name || "—" }), el("td", { text: p.model || "—" }), el("td", { text: p.serial_number }),
+      el("td", { class: "meta", text: "נמחקה: " + fmtTime(p.deleted_at) }),
+      el("td", {}, el("button", { text: "↩ שחזר", onclick: () => restorePrinter(p) }))))))) : "";
+  box.replaceChildren(head, status, table, trash);
   if (pending[current]) setStatus("wait", "הבקשה נשלחה. ממתין שהתוכנה אצל הלקוח תסרוק ותשלח מונים...");
 }
 
@@ -585,6 +607,31 @@ function renderOverview() {
       .map(t => el("th", { text: t })))), el("tbody", { id: "agentBody" })));
   fillAgents(); fillInbox();
   if (focused) search.focus();
+}
+
+// --- machine names and deletion --------------------------------------------------
+async function renamePrinter(p) {
+  const name = prompt(`שם / מיקום למכונה ${p.model || ""} (${p.serial_number}).\nריק = ללא שם.`, p.display_name || "");
+  if (name === null) return;
+  const { error } = await sb.rpc("dashboard_set_printer_name", { p_printer_id: p.printer_id, p_name: name });
+  if (error) { setStatus("fail", "שמירת השם נכשלה: " + error.message); return; }
+  p.display_name = name.trim().replace(/\s+/g, " ").slice(0, 80) || null;
+  renderClient();
+  setStatus("done", "השם נשמר. התוכנה אצל הלקוח תציג אותו תוך כמה דקות.");
+}
+async function deletePrinter(p) {
+  if (!confirm(`למחוק את ${p.display_name || p.model || "המכונה"} (${p.serial_number}) של ${p.client_name}?\n\n` +
+               "המכונה תיעלם מכאן ומהתוכנה אצל הלקוח, והמונים שלה לא יישמרו יותר. אפשר לשחזר אותה בהמשך.")) return;
+  const { error } = await sb.rpc("dashboard_delete_printer", { p_printer_id: p.printer_id });
+  if (error) { setStatus("fail", "המחיקה נכשלה: " + error.message); return; }
+  await load();
+  setStatus("done", "המכונה נמחקה. התוכנה אצל הלקוח תסתיר אותה תוך כמה דקות.");
+}
+async function restorePrinter(p) {
+  const { error } = await sb.rpc("dashboard_delete_printer", { p_printer_id: p.id, p_restore: true });
+  if (error) { setStatus("fail", "השחזור נכשל: " + error.message); return; }
+  await load();
+  setStatus("done", "המכונה שוחזרה ותופיע שוב אחרי הסריקה הבאה של הלקוח.");
 }
 
 function setStatus(kind, text) {
