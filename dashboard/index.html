@@ -37,7 +37,11 @@
   #login input, input[type=password], input[type=email] { width:100%; padding:13px 14px; margin:6px 0 14px; border:1px solid var(--border);
                  border-radius:8px; font:inherit; font-size:16px; outline:none; }
   input:focus, select:focus { border-color:var(--accent) !important; box-shadow:0 0 0 3px rgba(8,102,255,.18); outline:none; }
-  #login button { width:100%; }
+  #login button, #resetForm button { width:100%; }
+  #resetForm { max-width:400px; margin:90px auto; padding:28px; box-shadow:var(--shadow-lg); }
+  #resetForm h2 { margin-top:0; font-size:24px; }
+  #login button.linkbtn { background:none; border:none; color:var(--accent, #0866ff); padding:10px 0 0; cursor:pointer; font-size:14px; box-shadow:none; }
+  .okmsg { color:#1a7f37; min-height:20px; }
   .error { color:var(--danger); min-height:20px; }
   .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
   .tab { border-radius:999px; padding:9px 18px; background:var(--card); box-shadow:var(--shadow); }
@@ -175,6 +179,15 @@
     <label>סיסמה<input id="password" type="password" autocomplete="current-password" required></label>
     <button class="primary" type="submit">כניסה</button>
     <p class="error" id="loginError"></p>
+    <p class="okmsg" id="loginInfo"></p>
+    <button type="button" class="linkbtn" id="forgotPw">שכחתי סיסמה</button>
+  </form>
+  <form id="resetForm" class="card" hidden>
+    <h2>בחירת סיסמה חדשה</h2>
+    <label>סיסמה חדשה (לפחות 8 תווים)<input id="newPw" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label>הקלד שוב את הסיסמה<input id="newPw2" type="password" autocomplete="new-password" minlength="8" required></label>
+    <button class="primary" type="submit">שמור סיסמה והיכנס</button>
+    <p class="error" id="resetError"></p>
   </form>
   <section id="app" hidden>
     <div id="health"></div>
@@ -665,7 +678,13 @@ async function pull() {
   }, 4000);
 }
 
+let recovering = false;
 async function showSession(session) {
+  if (recovering) {
+    $("login").hidden = true; $("app").hidden = true; $("resetForm").hidden = false;
+    return;
+  }
+  $("resetForm").hidden = true;
   const on = !!session;
   $("login").hidden = on; $("app").hidden = !on;
   for (const id of ["refresh", "changePw", "logout", "updateAll", "syncBase44"]) $(id).hidden = !on;
@@ -679,6 +698,40 @@ $("login").addEventListener("submit", async (e) => {
   if (error) $("loginError").textContent = "הכניסה נכשלה: אימייל או סיסמה שגויים.";
 });
 $("logout").onclick = () => sb.auth.signOut();
+const DASHBOARD_URL = "https://globalprintechj-afk.github.io/CopierAgent-Download/dashboard/";
+$("forgotPw").onclick = async () => {
+  $("loginError").textContent = ""; $("loginInfo").textContent = "";
+  const email = ($("email").value.trim() || prompt("האימייל שאיתו נכנסים ללוח הבקרה:") || "").trim();
+  if (!email) return;
+  $("email").value = email;
+  const redirectTo = location.protocol.startsWith("http") ? location.origin + location.pathname : DASHBOARD_URL;
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
+  if (error) $("loginError").textContent = "שליחת הקישור נכשלה: " + error.message;
+  else $("loginInfo").textContent = "אם האימייל רשום במערכת, נשלח אליו קישור לבחירת סיסמה חדשה. בדוק גם בתיקיית הספאם.";
+};
+{
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("type") === "recovery") recovering = true;
+  if (h.get("error_code")) {
+    $("loginError").textContent = h.get("error_code") === "otp_expired"
+      ? "הקישור לשחזור הסיסמה פג תוקף או כבר נוצל. לחץ \"שכחתי סיסמה\" לקבלת קישור חדש."
+      : "הקישור לשחזור הסיסמה לא תקין: " + (h.get("error_description") || h.get("error_code"));
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+}
+$("resetForm").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("resetError").textContent = "";
+  const pw = $("newPw").value;
+  if (pw.length < 8) { $("resetError").textContent = "הסיסמה קצרה מדי (לפחות 8 תווים)."; return; }
+  if (pw !== $("newPw2").value) { $("resetError").textContent = "שתי הסיסמאות לא זהות."; return; }
+  const { error } = await sb.auth.updateUser({ password: pw });
+  if (error) { $("resetError").textContent = "שמירת הסיסמה נכשלה: " + error.message; return; }
+  recovering = false;
+  history.replaceState(null, "", location.pathname + location.search);
+  const { data } = await sb.auth.getSession();
+  await showSession(data.session);
+  showToast("הסיסמה החדשה נשמרה.");
+});
 $("refresh").onclick = load;
 $("updateAll").onclick = async () => {
   const names = [...new Set(clients.map(c => c.client_name))].filter(Boolean);
@@ -709,7 +762,10 @@ $("changePw").onclick = async () => {
   alert(error ? "שינוי הסיסמה נכשל: " + error.message : "הסיסמה שונתה.");
 };
 // Deferred: awaiting Supabase calls inside this callback deadlocks the auth lock.
-sb.auth.onAuthStateChange((_ev, session) => { setTimeout(() => showSession(session), 0); });
+sb.auth.onAuthStateChange((ev, session) => {
+  if (ev === "PASSWORD_RECOVERY") recovering = true;
+  setTimeout(() => showSession(session), 0);
+});
 setInterval(() => { if (!$("app").hidden && !Object.keys(pending).length) load(); }, 60000);
 
 // --- remote support chat ---------------------------------------------------------
