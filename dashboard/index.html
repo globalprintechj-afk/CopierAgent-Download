@@ -70,6 +70,8 @@
   tr:last-child td { border-bottom:none; }
   td.num { font-variant-numeric:tabular-nums; direction:ltr; text-align:left; }
   tr.vendor td { background:var(--accent-soft); color:var(--accent); font-weight:700; }
+  td.suspect { color:var(--danger); font-weight:700; cursor:help; }
+  td.stale { color:#c77700; font-weight:600; cursor:help; }
   .warn { display:inline-block; color:#f7b928; font-size:16px; margin-inline-end:6px; animation:pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:.35; transform:scale(.88); } }
   .tonerwrap { position:relative; display:inline-flex; align-items:center; }
@@ -511,13 +513,19 @@ function renderClient() {
             el("a", { class: "devlink", href: "http://" + hostOf(p.ip_address), text: p.ip_address,
                       title: "פתח את דף הניהול של המכונה (https, ואם אין – http)",
                       onclick: (e) => { e.preventDefault(); openDevice(p.ip_address); } })),
-          el("td", { class: "num", text: fmtNum(p.total_counter) }),
+          p.suspect_reason
+            ? el("td", { class: "num suspect", title: "חשד לטעות: " + p.suspect_reason + " - לאמת מול המכונה",
+                         text: "⚠ " + fmtNum(p.total_counter) })
+            : el("td", { class: "num", text: fmtNum(p.total_counter) }),
           el("td", { class: "num", text: fmtNum(p.bw_counter) }),
           el("td", { class: "num", text: fmtNum(p.color_counter) }),
           el("td", {}, el("div", { class: "tonerwrap" }, warn,
             el("button", { class: "tonerbtn", type: "button", text: "טונר" }), tonerPopover(p))),
           el("td", {}, p.estimated_days_remaining != null ? el("div", { class: short ? "alert-badge" : "meta", text: daysText(p.estimated_days_remaining) }) : ""),
-          el("td", { class: "meta", text: fmtTime(p.reading_time) }),
+          p.reading_time && olderThan(p.reading_time, DAY_MS)
+            ? el("td", { class: "meta stale", title: "המונה לא נקרא מהמכונה מעל יום - זה הערך מהקריאה האחרונה שהצליחה" + (p.last_error ? "\nסיבה: " + p.last_error : ""),
+                         text: fmtTime(p.reading_time) + " · לא עודכן" })
+            : el("td", { class: "meta", text: fmtTime(p.reading_time) }),
           el("td", {}, p.printer_id ? el("button", { class: "delbtn", type: "button", title: "מחיקת המכונה (רק ממערכת הניהול)",
               text: "🗑", onclick: () => deletePrinter(p) }) : "")));
       }
