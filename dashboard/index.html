@@ -467,12 +467,13 @@ function renderHealth() {
 }
 
 let lastNames = [], tabQuery = "", tabFilter = "all";
-const norm = (t) => String(t ?? "").toLowerCase().replace(/["'״׳`\-_.,()\s]+/g, "");
+const norm = (t) => String(t ?? "").toLowerCase().replace(/["'״׳`\-_,()\s]+/g, "");
 function clientHaystack(n) {
   const parts = [n];
   for (const p of fleet) if (p.client_name === n)
     parts.push(p.serial_number, p.ip_address, p.model, p.display_name, p.vendor);
   for (const a of agents) if (a.client_name === n) parts.push(a.computer_name, a.windows_user, a.local_ip);
+  for (const h of clients) if (h.client_name === n) parts.push(h.hostname);
   return parts.filter(Boolean).map(String);
 }
 function clientMatch(n, words) {
@@ -482,11 +483,12 @@ function clientMatch(n, words) {
   let hit = "", byName = true;
   for (const w of words) {
     if (name.includes(w)) continue;
-    const t = rest.find(x => norm(x).includes(w));
+    const t = rest.find(x => norm(x) === w) || rest.find(x => norm(x).includes(w));
     if (!t) return { ok: false };
     hit = hit || t; byName = false;
   }
-  return { ok: true, hit, rank: byName ? (name.startsWith(words[0]) ? 0 : 1) : 2 };
+  const exact = words.length === 1 && rest.some(x => norm(x) === words[0]);
+  return { ok: true, hit, rank: exact ? -1 : byName ? (name.startsWith(words[0]) ? 0 : 1) : 2 };
 }
 function tabFlags(n, issues) {
   return {
