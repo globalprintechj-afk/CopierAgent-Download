@@ -478,17 +478,18 @@ function clientHaystack(n) {
 }
 function clientMatch(n, words) {
   if (!words.length) return { ok: true, hit: "", rank: 0 };
-  const name = norm(n);
+  const name = norm(n).replace(/\./g, "");
   const rest = clientHaystack(n).slice(1);
   let hit = "", byName = true;
   for (const w of words) {
-    if (name.includes(w)) continue;
+    if (name.includes(w.replace(/\./g, ""))) continue;
     const t = rest.find(x => norm(x) === w) || rest.find(x => norm(x).includes(w));
     if (!t) return { ok: false };
     hit = hit || t; byName = false;
   }
   const exact = words.length === 1 && rest.some(x => norm(x) === words[0]);
-  return { ok: true, hit, rank: exact ? -1 : byName ? (name.startsWith(words[0]) ? 0 : 1) : 2 };
+  const exactName = name === words.join("").replace(/\./g, "");
+  return { ok: true, hit, rank: exactName ? -2 : exact ? -1 : byName ? (name.startsWith(words[0].replace(/\./g, "")) ? 0 : 1) : 2 };
 }
 function tabFlags(n, issues) {
   return {
