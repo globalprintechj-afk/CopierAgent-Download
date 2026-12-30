@@ -51,6 +51,14 @@
   .tab.active .count { background:rgba(255,255,255,.25); color:#fff; }
   .tab.alert { box-shadow:inset 0 0 0 2px #ffc2cc, var(--shadow); }
   .tab.alert.active { box-shadow:0 2px 8px rgba(8,102,255,.35); }
+  .tabbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px; }
+  .tabbar input[type=search] { flex:1; min-width:260px; padding:12px 16px; border:1px solid var(--border); border-radius:999px; font:inherit; font-size:15px; background:var(--card); box-shadow:var(--shadow); }
+  .tabbar .fbtn { border-radius:999px; padding:8px 14px; font-size:13px; background:var(--card); box-shadow:var(--shadow); }
+  .tabbar .fbtn.on { background:var(--accent); color:#fff; }
+  .tabbar .fbtn .count { margin-inline-start:4px; opacity:.8; }
+  .tabbar #tabCount { color:var(--muted); font-size:13px; }
+  .tab .hit { display:block; font-size:11px; color:var(--muted); font-weight:400; }
+  .tab.active .hit { color:rgba(255,255,255,.85); }
   .client-head { display:flex; align-items:center; gap:20px; flex-wrap:wrap; margin-bottom:16px; }
   .client-head h2 { margin:0; font-size:24px; flex:1; }
   .card > h2 { margin:0 0 18px; font-size:22px; font-weight:800; }
@@ -193,6 +201,11 @@
   </form>
   <section id="app" hidden>
     <div id="health"></div>
+    <div class="tabbar">
+      <input id="clientSearch" type="search" autocomplete="off" placeholder="🔍 חיפוש לקוח: שם, מחשב, מספר סידורי, IP או דגם (Enter בוחר, Esc מנקה)">
+      <span id="tabFilters"></span>
+      <span id="tabCount"></span>
+    </div>
     <nav class="tabs" id="tabs"></nav>
     <div class="card" id="client"></div>
   </section>
@@ -453,7 +466,38 @@ function renderHealth() {
   box.replaceChildren(el("div", { class: "health" }, ...cards), list || "");
 }
 
-let lastNames = [];
+let lastNames = [], tabQuery = "", tabFilter = "all";
+const norm = (t) => String(t ?? "").toLowerCase().replace(/["'״׳`\-_.,()\s]+/g, "");
+function clientHaystack(n) {
+  const parts = [n];
+  for (const p of fleet) if (p.client_name === n)
+    parts.push(p.serial_number, p.ip_address, p.model, p.display_name, p.vendor);
+  for (const a of agents) if (a.client_name === n) parts.push(a.computer_name, a.windows_user, a.local_ip);
+  return parts.filter(Boolean).map(String);
+}
+function clientMatch(n, words) {
+  if (!words.length) return { ok: true, hit: "", rank: 0 };
+  const name = norm(n);
+  const rest = clientHaystack(n).slice(1);
+  let hit = "", byName = true;
+  for (const w of words) {
+    if (name.includes(w)) continue;
+    const t = rest.find(x => norm(x).includes(w));
+    if (!t) return { ok: false };
+    hit = hit || t; byName = false;
+  }
+  return { ok: true, hit, rank: byName ? (name.startsWith(words[0]) ? 0 : 1) : 2 };
+}
+function tabFlags(n, issues) {
+  return {
+    alert: fleet.some(p => p.client_name === n && lows(p).length),
+    unread: unreadOf(n) > 0,
+    offline: issues.offline.some(i => i.client === n) || issues.silent.some(i => i.client === n),
+    machines: issues.machines.some(i => i.client === n),
+  };
+}
+const TAB_FILTERS = [["all", "הכל"], ["alert", "⚠ טונר נמוך"], ["unread", "💬 הודעות חדשות"],
+                     ["offline", "🔌 מחשב מנותק / לא משדר"], ["machines", "🖨 מכונה לא מגיבה"]];
 function renderTabs(names) {
   lastNames = names;
   const pick = (n) => { current = n; localStorage.setItem("ca_tab", n); renderTabs(names); renderClient(); };
@@ -462,15 +506,45 @@ function renderTabs(names) {
   const overview = el("button", { class: "tab" + (current === ALL ? " active" : ""), onclick: () => pick(ALL) },
     "🖥 כל המחשבים", el("span", { class: "count", title: "מחוברים / סה\"כ", text: `${online}/${agents.length}` }),
     total ? el("span", { class: "unread", title: "הודעות שלא נקראו", text: "💬 " + total }) : null);
-  $("tabs").replaceChildren(overview, ...names.map(n => {
+  const issues = healthIssues();
+  const flags = Object.fromEntries(names.map(n => [n, tabFlags(n, issues)]));
+  const words = tabQuery.split(/\s+/).map(norm).filter(Boolean), q = words.length;
+  const shown = names.map(n => ({ n, m: clientMatch(n, words) }))
+    .filter(({ n, m }) => m.ok && (tabFilter === "all" || flags[n][tabFilter]))
+    .sort((a, b) => a.m.rank - b.m.rank);
+  const fbox = $("tabFilters");
+  if (fbox) fbox.replaceChildren(...TAB_FILTERS.map(([k, label]) => {
+    const cnt = k === "all" ? names.length : names.filter(n => flags[n][k]).length;
+    return el("button", { class: "fbtn" + (tabFilter === k ? " on" : ""),
+                          onclick: () => { tabFilter = tabFilter === k ? "all" : k; renderTabs(lastNames); } },
+              label, el("span", { class: "count", text: `(${cnt})` }));
+  }));
+  const cnt = $("tabCount");
+  if (cnt) cnt.textContent = (q || tabFilter !== "all") ? `מוצגים ${shown.length} מתוך ${names.length} לקוחות` : `${names.length} לקוחות`;
+  renderTabs.first = shown.length ? shown[0].n : null;
+  renderTabs.pick = pick;
+  $("tabs").replaceChildren(overview, ...shown.map(({ n, m }) => {
     const items = fleet.filter(p => p.client_name === n);
-    const alert = items.some(p => lows(p).length);
+    const alert = flags[n].alert;
     return el("button", { class: "tab" + (n === current ? " active" : "") + (alert ? " alert" : ""),
                           onclick: () => pick(n) },
               (alert ? "⚠ " : "") + n, el("span", { class: "count", text: String(items.length) }),
-              unreadOf(n) ? el("span", { class: "unread", title: "הודעה חדשה מהלקוח", text: "💬 " + unreadOf(n) }) : null);
-  }));
+              unreadOf(n) ? el("span", { class: "unread", title: "הודעה חדשה מהלקוח", text: "💬 " + unreadOf(n) }) : null,
+              m.hit ? el("span", { class: "hit", text: "נמצא: " + m.hit }) : null);
+  }), ...(shown.length ? [] : [el("span", { class: "meta", text: "לא נמצא לקוח מתאים" })]));
 }
+(function wireClientSearch() {
+  const box = $("clientSearch"); if (!box) return;
+  box.addEventListener("input", () => { tabQuery = box.value; renderTabs(lastNames); });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && renderTabs.first) { e.preventDefault(); renderTabs.pick(renderTabs.first); }
+    if (e.key === "Escape") { box.value = ""; tabQuery = ""; tabFilter = "all"; renderTabs(lastNames); }
+  });
+  document.addEventListener("keydown", (e) => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
+    if ((e.key === "/" && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) { e.preventDefault(); box.focus(); box.select(); }
+  });
+})();
 
 function renderClient() {
   const box = $("client");
